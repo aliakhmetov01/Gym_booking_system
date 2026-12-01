@@ -398,7 +398,11 @@ def api_health():
         database.probe_storage()
     except Exception:
         app.logger.exception("Health check could not reach storage")
-        return jsonify({"status": "OFFLINE", "message": "Storage unavailable."}), 503
+        return jsonify({
+            "status": "OFFLINE",
+            "code": "STORAGE_UNAVAILABLE",
+            "message": "Storage unavailable.",
+        }), 503
 
     db_latency_ms = round((time.perf_counter() - t0) * 1000, 2)
     uptime_sec = round(time.monotonic() - START_TIME, 1)

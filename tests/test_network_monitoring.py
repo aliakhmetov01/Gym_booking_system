@@ -83,6 +83,7 @@ class NetworkMonitoringTests(unittest.TestCase):
                 response = client.get("/api/health")
             self.assertEqual(response.status_code, 503)
             self.assertEqual(response.json["status"], "OFFLINE")
+            self.assertEqual(response.json["code"], "STORAGE_UNAVAILABLE")
             response = client.get("/api/health")
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json["status"], "ONLINE")

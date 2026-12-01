@@ -1646,31 +1646,47 @@
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), HEALTH_INTERVAL_MS - 500);
       const start = performance.now();
-      let data = null;
-      let reading;
+      const reading = { error: null };
+      let response;
+      let data;
       try {
-        const response = await fetch('/api/health', { cache: 'no-store', signal: controller.signal });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        data = await response.json();
-        if (data.status !== 'ONLINE' || !Number.isFinite(data.db_latency_ms)) {
-          throw new Error('Invalid health response');
+        response = await fetch('/api/health', { cache: 'no-store', signal: controller.signal });
+        if (response.ok) {
+          data = await response.json();
+          if (data?.status !== 'ONLINE' || !Number.isFinite(data.db_latency_ms)) {
+            throw new Error('Invalid health response');
+          }
+          reading.rtt = Math.round(performance.now() - start);
+          reading.database = data.db_latency_ms;
+        } else {
+          reading.status = 'Health Check Error';
+          reading.error = `HTTP ${response.status}`;
+          if (response.status === 503) {
+            const failure = await response.json().catch(error => {
+              if (error instanceof SyntaxError) return null;
+              throw error;
+            });
+            if (failure?.code === 'STORAGE_UNAVAILABLE') {
+              reading.status = 'API Online · Storage Unavailable';
+              reading.error = 'HTTP 503 · Storage unavailable';
+            }
+          }
         }
-        reading = {
-          time: new Date(),
-          rtt: Math.round(performance.now() - start),
-          database: data.db_latency_ms,
-          error: null
-        };
       } catch (error) {
-        reading = {
-          time: new Date(),
-          error: error.name === 'AbortError' ? 'Timed out' :
-            (error instanceof TypeError ? 'Network unavailable' : error.message)
-        };
+        if (response) {
+          reading.status = 'Health Check Error';
+          reading.error ??= error.name === 'AbortError'
+            ? 'Timed out reading health response'
+            : 'Invalid health response';
+        } else {
+          reading.status = 'No API Response';
+          reading.error = error.name === 'AbortError' ? 'Timed out' : 'Network unavailable';
+        }
       } finally {
         clearTimeout(timeout);
         healthInFlight = false;
       }
+      reading.time = new Date();
       recordHealth(reading, data);
     }
 
@@ -1692,7 +1708,7 @@
       const statusColors = online ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-700 border-red-200';
       pill.className = `inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${statusColors}`;
       document.getElementById('conn-dot').className = `w-2 h-2 rounded-full ${online ? 'bg-green-500' : 'bg-red-500'}`;
-      document.getElementById('conn-status').textContent = online ? `API & DB Online (${reading.rtt}ms)` : 'API Offline';
+      document.getElementById('conn-status').textContent = online ? `API & DB Online (${reading.rtt}ms)` : reading.status;
 
       const latency = online ? `${reading.rtt} ms RTT · ${reading.database} ms DB` : '—';
       document.getElementById('latency-tag').textContent = latency;
