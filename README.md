@@ -178,18 +178,20 @@ updated trigger automatically when the app starts (`api/_pg.py → _migrate`).
 | :--- | :--- | :--- |
 | Guest | Schedule only | — |
 | Member | Schedule, My Bookings | Sign up, or demo `demo@gym.kz` / `demo1234` |
-| Admin | Everything: Reception, Sessions (create, delete and resume sessions), Backups, System, demo reset, overbooking test | `admin@gym.kz`, password from `ADMIN_PASSWORD` |
+| Admin | Everything: Reception, Sessions (create, edit, delete and resume sessions), Backups, System, demo reset, overbooking test | `admin@gym.kz`, password from `ADMIN_PASSWORD` |
 
 ### 🗓️ Managing sessions (admin)
 In **Sessions → All sessions** every class has an action column:
+* **Edit** (classes that have not started) changes the title, coach, date, time, capacity and category. The capacity
+  cannot drop below the number of booked members; if it grows, the new spots go to the waitlist first.
 * **Delete** removes the class from the schedule. Bookings of a class that has not ended yet are removed and the
   waitlist is cleared; bookings that are already history (finished or attended classes) are kept, so members keep their XP.
-* **Resume** (finished classes only) puts the class back on **today's** schedule at a time the admin picks (it must be
-  later than now): all spots are free again and members can book it. The finished run is kept as an *archived* row
+* **Resume** (finished classes only) puts the class back on the schedule at a **date and time** the admin picks (it must
+  be later than now): all spots are free again and members can book it. The finished run is kept as an *archived* row
   with the same code, so its bookings, check-ins and XP stay in members' history.
 * Session codes are unique among live sessions (`SES-###`); archived runs may share a code. Existing databases are
   migrated automatically when the app starts (SQLite table rebuild, Postgres: partial unique index in `_pg.py → _migrate`).
-* API: `POST /api/sessions/<id>/delete`, `POST /api/sessions/<id>/resume` with optional `{"session_time": "HH:MM"}`.
+* API: `POST /api/sessions/<id>/update`, `POST /api/sessions/<id>/delete`, `POST /api/sessions/<id>/resume` with optional `{"session_date": "YYYY-MM-DD", "session_time": "HH:MM"}` (today by default).
 * A class that has started is shown as *In progress* / *Class finished* on the schedule for everyone, including the admin
   (the overbooking test button appears only on upcoming full classes).
 
@@ -284,11 +286,12 @@ The suite uses temporary SQLite and JSON files. PostgreSQL connection and backup
 2. Log out and log in as **admin**: **Reception, Sessions, Backups, System** appear, plus an *Admin* badge.
 3. In **Sessions** create `SES-150` — it appears in the schedule immediately.
 
-### Test Case 2e: Delete and Resume Sessions (admin)
+### Test Case 2e: Edit, Delete and Resume Sessions (admin)
 1. As admin open **Sessions**. Finished classes show *Finished* and a **Resume** button.
-2. Click **Resume** on a finished class, pick a later time today, click **Resume today**: the class appears in today's
-   schedule with all spots free.
-3. Click the 🗑 button on any class and confirm: it disappears from the schedule.
+2. Click **Resume** on a finished class, pick a date and time, click **Resume**: the class appears in the schedule
+   for that day with all spots free.
+3. Click **Edit** on an upcoming class, change the coach or capacity, click **Save changes**: the schedule shows the new data.
+4. Click the 🗑 button on any class and confirm: it disappears from the schedule.
 
 ### Test Case 3: Reception Desk Check-in (Week 5)
 1. As admin, switch to the **Reception** tab.

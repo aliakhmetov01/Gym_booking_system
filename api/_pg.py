@@ -404,14 +404,33 @@ def add_session(session_code, title, trainer, session_date, session_time, capaci
         return {"success": False, "error": f"Invalid date or time: {_db_error_message(e)}"}
 
 
-def resume_session(session_id, session_time=None):
-    """Admin: fresh run of a finished class today; an old run with bookings is archived."""
+def update_session(session_id, title, trainer, session_date, session_time, capacity, category=None):
+    """Admin: edits a class that has not started yet; extra spots go to the waitlist first."""
+    with _connect() as conn, conn.cursor() as cur:
+        cur.execute(f"SELECT {SESSION_COLS} FROM sessions WHERE id = %s AND NOT archived FOR UPDATE", (session_id,))
+        session = _row(cur.fetchone())
+        err, v = H._edit_checks(session, title, trainer, session_date, session_time, capacity, category)
+        if err:
+            return {"success": False, "error": err}
+        cur.execute(
+            """UPDATE sessions SET title = %s, trainer = %s, session_date = %s, session_time = %s,
+                                   capacity = %s, category = %s WHERE id = %s""",
+            (v["title"], v["trainer"], v["session_date"], v["session_time"], v["capacity"], v["category"], session_id),
+        )
+        promoted = 0
+        while _promote_from_waitlist(cur, session_id):
+            promoted += 1
+    return {"success": True, "message": H._edit_message(session["session_code"], promoted)}
+
+
+def resume_session(session_id, session_time=None, session_date=None):
+    """Admin: fresh run of a finished class (today by default); an old run with bookings is archived."""
     try:
         with _connect() as conn, conn.cursor() as cur:
             cur.execute(f"SELECT {SESSION_COLS} FROM sessions WHERE id = %s AND NOT archived FOR UPDATE",
                         (session_id,))
             session = _row(cur.fetchone())
-            err, today, time_str = H._resume_checks(session, session_time)
+            err, date_str, time_str = H._resume_checks(session, session_time, session_date)
             if err:
                 return {"success": False, "error": err}
             cur.execute("DELETE FROM waitlist WHERE session_id = %s", (session_id,))
@@ -422,15 +441,15 @@ def resume_session(session_id, session_time=None):
                     """INSERT INTO sessions
                        (session_code, title, trainer, session_date, session_time, capacity, booked_count, category)
                        VALUES (%s, %s, %s, %s, %s, %s, 0, %s) RETURNING id""",
-                    (session["session_code"], session["title"], session["trainer"], today, time_str,
+                    (session["session_code"], session["title"], session["trainer"], date_str, time_str,
                      session["capacity"], session["category"]),
                 )
                 new_id = cur.fetchone()["id"]
             else:
                 cur.execute("UPDATE sessions SET session_date = %s, session_time = %s, booked_count = 0 WHERE id = %s",
-                            (today, time_str, session_id))
+                            (date_str, time_str, session_id))
                 new_id = session_id
-        return {"success": True, "message": H._resume_message(session["session_code"], time_str),
+        return {"success": True, "message": H._resume_message(session["session_code"], date_str, time_str),
                 "session_id": new_id}
     except psycopg.errors.UniqueViolation:
         return {"success": False, "error": "Could not resume the session: the database still requires unique "
@@ -772,7 +791,8 @@ def get_backups():
 PUBLIC_FUNCTIONS = (
     "init_db", "get_storage_engine_name",
     "register_user", "authenticate_user", "get_user_by_id",
-    "get_all_sessions", "get_session_by_id", "add_session", "resume_session", "delete_session",
+    "get_all_sessions", "get_session_by_id", "add_session", "update_session",
+    "resume_session", "delete_session",
     "create_booking", "get_user_bookings", "cancel_booking",
     "get_all_bookings", "checkin_booking",
     "create_backup", "get_backups",

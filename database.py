@@ -20,6 +20,7 @@ from api._database import (
     get_all_bookings,
     checkin_booking,
     add_session,
+    update_session,
     resume_session,
     delete_session,
     create_backup,

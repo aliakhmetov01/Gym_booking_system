@@ -1316,6 +1316,59 @@
     </div>
   </div>
 
+  <!-- ======================= EDIT SESSION DIALOG (admin) ======================= -->
+  <div id="edit-modal" class="dialog hidden" role="dialog" aria-modal="true" aria-labelledby="edit-heading">
+    <div class="dialog-overlay" onclick="closeEditModal()"></div>
+    <div class="dialog-panel max-w-md" tabindex="-1">
+      <button type="button" class="dialog-close" onclick="closeEditModal()" aria-label="Close"><i data-icon="x"></i></button>
+      <div class="space-y-1.5 pr-8">
+        <h2 id="edit-heading" class="text-lg font-semibold tracking-tight">Edit session</h2>
+        <p class="flex items-center gap-2 text-sm text-muted-foreground"><span id="edit-session-code" class="font-mono text-xs">SES-101</span><span id="edit-session-booked"></span></p>
+      </div>
+
+      <form onsubmit="submitEdit(event)" class="mt-5 space-y-4">
+        <input type="hidden" id="edit-session-id">
+        <div class="field">
+          <label class="label" for="edit-title">Title</label>
+          <input type="text" id="edit-title" required class="input" data-autofocus>
+        </div>
+        <div class="field">
+          <label class="label" for="edit-trainer">Coach</label>
+          <input type="text" id="edit-trainer" required class="input">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="field">
+            <label class="label" for="edit-date">Date</label>
+            <input type="date" id="edit-date" required class="input">
+          </div>
+          <div class="field">
+            <label class="label" for="edit-time">Time</label>
+            <input type="time" id="edit-time" required class="input tabular-nums">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="field">
+            <label class="label" for="edit-capacity">Capacity</label>
+            <input type="number" id="edit-capacity" min="1" max="50" required class="input tabular-nums">
+          </div>
+          <div class="field">
+            <label class="label" for="edit-category">Category</label>
+            <div class="select-wrap">
+              <select id="edit-category" class="input"></select>
+              <i data-icon="chevron-down"></i>
+            </div>
+          </div>
+        </div>
+        <div id="edit-error" class="alert alert-destructive hidden" role="alert"><i data-icon="circle-alert"></i><p></p></div>
+
+        <div class="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+          <button type="button" onclick="closeEditModal()" class="btn btn-outline">Cancel</button>
+          <button type="submit" id="btn-edit-session" class="btn btn-primary" data-busy-text="Saving…"><i data-icon="check"></i>Save changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- ======================= RESUME SESSION DIALOG (admin) ======================= -->
   <div id="resume-modal" class="dialog hidden" role="dialog" aria-modal="true" aria-labelledby="resume-heading">
     <div class="dialog-overlay" onclick="closeResumeModal()"></div>
@@ -1323,7 +1376,7 @@
       <button type="button" class="dialog-close" onclick="closeResumeModal()" aria-label="Close"><i data-icon="x"></i></button>
       <div class="space-y-1.5 pr-8">
         <h2 id="resume-heading" class="text-lg font-semibold tracking-tight">Resume session</h2>
-        <p class="text-sm text-muted-foreground">The class is put back on today's schedule with all spots free, so members can book it again. Bookings of the finished class stay in members' history.</p>
+        <p class="text-sm text-muted-foreground">The class is put back on the schedule for the date you pick with all spots free, so members can book it again. Bookings of the finished class stay in members' history.</p>
       </div>
 
       <form onsubmit="submitResume(event)" class="mt-5 space-y-4">
@@ -1337,19 +1390,26 @@
           <p id="resume-session-trainer" class="text-sm text-muted-foreground">--</p>
         </div>
         <dl class="divide-y rounded-lg border text-sm">
-          <div class="flex items-center justify-between gap-4 px-4 py-2.5"><dt class="flex items-center gap-2 text-muted-foreground"><i data-icon="calendar" class="size-4"></i>Date</dt><dd id="resume-date" class="font-medium">--</dd></div>
           <div class="flex items-center justify-between gap-4 px-4 py-2.5"><dt class="flex items-center gap-2 text-muted-foreground"><i data-icon="users" class="size-4"></i>Capacity</dt><dd id="resume-capacity" class="font-medium tabular-nums">--</dd></div>
         </dl>
-        <div class="field">
-          <label class="label" for="resume-time">Start time today</label>
-          <input type="time" id="resume-time" required class="input tabular-nums" data-autofocus>
+        <div class="space-y-2">
+          <div class="grid grid-cols-2 gap-3">
+            <div class="field">
+              <label class="label" for="resume-date">Date</label>
+              <input type="date" id="resume-date" required class="input" data-autofocus>
+            </div>
+            <div class="field">
+              <label class="label" for="resume-time">Time</label>
+              <input type="time" id="resume-time" required class="input tabular-nums">
+            </div>
+          </div>
           <p class="text-xs text-muted-foreground">Must be later than the current time (Almaty, UTC+5).</p>
         </div>
         <div id="resume-error" class="alert alert-destructive hidden" role="alert"><i data-icon="circle-alert"></i><p></p></div>
 
         <div class="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
           <button type="button" onclick="closeResumeModal()" class="btn btn-outline">Cancel</button>
-          <button type="submit" id="btn-resume-session" class="btn btn-primary" data-busy-text="Resuming…"><i data-icon="rotate-ccw"></i>Resume today</button>
+          <button type="submit" id="btn-resume-session" class="btn btn-primary" data-busy-text="Resuming…"><i data-icon="rotate-ccw"></i>Resume</button>
         </div>
       </form>
     </div>
@@ -3009,6 +3069,9 @@
           const resumeBtn = s.ended
             ? `<button type="button" onclick="openResumeModal(${s.id})" class="btn btn-outline btn-xs">${icon('rotate-ccw')}${t('Resume')}</button>`
             : '';
+          const editBtn = s.started
+            ? ''
+            : `<button type="button" onclick="openEditModal(${s.id})" class="btn btn-outline btn-xs" aria-label="${esc(t('Edit {code}', { code: s.session_code }))}">${icon('pencil')}${t('Edit')}</button>`;
           return `
             <tr class="${s.ended ? 'text-muted-foreground' : ''}">
               <td class="whitespace-nowrap font-mono text-[13px] font-medium">${esc(s.session_code)}</td>
@@ -3024,7 +3087,7 @@
               <td class="text-right tabular-nums">${s.waitlist_count ? `<span class="badge badge-warning">${s.waitlist_count}</span>` : '<span class="text-muted-foreground">—</span>'}</td>
               <td class="text-right">
                 <div class="inline-flex items-center justify-end gap-1.5">
-                  ${resumeBtn}
+                  ${editBtn}${resumeBtn}
                   <button type="button" onclick="deleteSession(${s.id}, this)" class="btn btn-ghost-destructive btn-xs w-7 px-0" title="${esc(t('Delete session'))}" aria-label="${esc(t('Delete {code}', { code: s.session_code }))}">${icon('trash-2')}</button>
                 </div>
               </td>
@@ -3032,7 +3095,67 @@
         }).join('');
     }
 
-    // Admin: a finished class gets a fresh run today (the server keeps the old run's bookings as history)
+    // Admin: edit a class that has not started yet (the session code never changes)
+    function openEditModal(sessionId) {
+      const s = currentSessions.find(x => x.id === sessionId);
+      if (!s) return;
+      const categories = [...$('new-session-category').options].map(o => o.value);
+      if (!categories.includes(s.category)) categories.push(s.category);
+      $('edit-category').innerHTML = categories
+        .map(c => `<option value="${esc(c)}">${esc(t(c))}</option>`).join('');
+      $('edit-session-id').value = s.id;
+      $('edit-session-code').textContent = s.session_code;
+      $('edit-session-booked').textContent = `· ${t('Booked: {n}', { n: s.booked_count })}`;
+      $('edit-title').value = s.title;
+      $('edit-trainer').value = s.trainer;
+      $('edit-date').value = s.session_date;
+      $('edit-date').min = appToday();
+      $('edit-time').value = String(s.session_time).slice(0, 5);
+      $('edit-capacity').value = s.capacity;
+      $('edit-category').value = s.category;
+      $('edit-error').classList.add('hidden');
+      openDialog('edit-modal');
+    }
+
+    function closeEditModal() {
+      closeDialog('edit-modal');
+    }
+
+    async function submitEdit(e) {
+      e.preventDefault();
+      const err = $('edit-error');
+      err.classList.add('hidden');
+      await withBusy($('btn-edit-session'), async () => {
+        try {
+          const res = await apiRequest(`/sessions/${$('edit-session-id').value}/update`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title: $('edit-title').value,
+              trainer: $('edit-trainer').value,
+              session_date: $('edit-date').value,
+              session_time: $('edit-time').value,
+              capacity: parseInt($('edit-capacity').value, 10),
+              category: $('edit-category').value,
+            })
+          });
+          const data = await res.json();
+          if (res.ok) {
+            closeEditModal();
+            showToast(data.message);
+            fetchSessions();
+            if (currentUser) fetchMyBookings();
+          } else {
+            err.querySelector('p').textContent = tr(data.message);
+            err.classList.remove('hidden');
+          }
+        } catch (ex) {
+          showToast(t('Network failure'), true);
+        }
+      });
+    }
+
+    // Admin: a finished class gets a fresh run on the chosen date (the server keeps the old run's bookings as history)
     function suggestResumeTime(original) {
       const now = new Date(Date.now() + APP_UTC_OFFSET_H * 3600e3);
       const nowMin = now.getUTCHours() * 60 + now.getUTCMinutes();
@@ -3050,7 +3173,8 @@
       $('resume-session-category').innerHTML = `${catDot(s.category)}${esc(t(s.category))}`;
       $('resume-session-title').textContent = s.title;
       $('resume-session-trainer').textContent = t('with {name}', { name: s.trainer });
-      $('resume-date').textContent = fmtDayLong(appToday());
+      $('resume-date').value = appToday();
+      $('resume-date').min = appToday();
       $('resume-capacity').textContent = s.capacity;
       $('resume-time').value = suggestResumeTime(s.session_time);
       $('resume-error').classList.add('hidden');
@@ -3070,7 +3194,7 @@
           const res = await apiRequest(`/sessions/${id}/resume`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ session_time: $('resume-time').value })
+            body: JSON.stringify({ session_date: $('resume-date').value, session_time: $('resume-time').value })
           });
           const data = await res.json();
           if (res.ok) {
