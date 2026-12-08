@@ -494,15 +494,15 @@ def _started_error(session):
             f"on {session['session_date']}. Pick an upcoming class.")
 
 
-# ---- Admin: resume / delete a session ----
-# A finished class can be resumed for today: it gets a fresh run (same code, no bookings,
+# ---- Admin: edit / resume / delete a session ----
+# A finished class can be resumed on a date the admin picks (today by default): it gets a fresh run (same code, no bookings,
 # empty waitlist). If the old run has bookings, it is kept as an *archived* row with the same
 # code, so the members' history and XP stay intact; the code is unique only among live sessions.
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
-def _resume_checks(session, new_time=None):
-    """Returns (error, date, time) for resuming a finished class today."""
+def _resume_checks(session, new_time=None, new_date=None):
+    """Returns (error, date, time) for resuming a finished class (today unless new_date is given)."""
     if not session:
         return "Training session not found.", None, None
     if not session_ended(session["session_date"], session["session_time"]):
@@ -512,13 +512,62 @@ def _resume_checks(session, new_time=None):
     if not TIME_RE.match(time_str):
         return "Invalid time. Use the HH:MM format.", None, None
     today = _now().strftime("%Y-%m-%d")
-    if _session_start(today, time_str) <= _now():
-        return f"{time_str} has already passed today. Pick a later time.", None, None
-    return None, today, time_str
+    start = _session_start(str(new_date or today).strip(), time_str)
+    if start is None:
+        return "Invalid date. Use the YYYY-MM-DD format.", None, None
+    date_str = start.strftime("%Y-%m-%d")
+    if start <= _now():
+        if date_str == today:
+            return f"{time_str} has already passed today. Pick a later time.", None, None
+        return "The new start time has already passed. Pick a later date or time.", None, None
+    return None, date_str, time_str
 
 
-def _resume_message(code, time_str):
-    return f"Session {code} resumed for today at {time_str}. Members can book it again."
+def _edit_checks(session, title, trainer, session_date, session_time, capacity, category):
+    """Returns (error, values) for editing an upcoming class. The session code never changes.
+    A class that has started is history (its time and category decide the members' XP), so it is read-only."""
+    if not session:
+        return "Training session not found.", None
+    if session_started(session["session_date"], session["session_time"]):
+        return f"Session {session['session_code']} has already started and cannot be edited.", None
+    values = {
+        "title": str(title or "").strip(),
+        "trainer": str(trainer or "").strip(),
+        "session_date": str(session_date or "").strip(),
+        "session_time": str(session_time or "").strip()[:5],
+        "category": str(category or "").strip() or session["category"],
+    }
+    if not all(values.values()):
+        return "All fields are required (Completeness rule - Week 7).", None
+    if not TIME_RE.match(values["session_time"]):
+        return "Invalid time. Use the HH:MM format.", None
+    start = _session_start(values["session_date"], values["session_time"])
+    if start is None:
+        return "Invalid date. Use the YYYY-MM-DD format.", None
+    if start <= _now():
+        return "The new start time has already passed. Pick a later date or time.", None
+    try:
+        values["capacity"] = int(capacity)
+    except (TypeError, ValueError):
+        return "Capacity must be a number.", None
+    if values["capacity"] <= 0:
+        return "Capacity must be a positive integer.", None
+    if values["capacity"] < session["booked_count"]:
+        return (f"Capacity cannot be lower than the number of booked members "
+                f"({session['booked_count']})."), None
+    return None, values
+
+
+def _edit_message(code, promoted):
+    msg = f"Session {code} updated."
+    if promoted:
+        msg += f" Booked from the waitlist: {promoted}."
+    return msg
+
+
+def _resume_message(code, date_str, time_str):
+    day = "today" if date_str == _now().strftime("%Y-%m-%d") else date_str
+    return f"Session {code} resumed for {day} at {time_str}. Members can book it again."
 
 
 def _delete_message(code, removed):
@@ -1855,8 +1904,52 @@ def add_session(session_code: str, title: str, trainer: str, session_date: str, 
         return {"success": True, "message": f"Session {session_code} successfully created."}
 
 
-def resume_session(session_id: int, session_time=None):
-    """Admin: gives a finished class a fresh run today (bookings 0, waitlist empty).
+def update_session(session_id: int, title, trainer, session_date, session_time, capacity, category=None):
+    """Admin: edits a class that has not started yet. If the capacity grows, the new spots
+    go to the waitlist first."""
+    if USE_SQLITE:
+        conn = _sqlite_get_conn()
+        try:
+            conn.execute("BEGIN IMMEDIATE;")
+            cur = conn.cursor()
+            cur.execute("SELECT * FROM sessions WHERE id = ? AND archived = 0", (session_id,))
+            row = cur.fetchone()
+            session = dict(row) if row else None
+            err, v = _edit_checks(session, title, trainer, session_date, session_time, capacity, category)
+            if err:
+                conn.rollback()
+                return {"success": False, "error": err}
+            cur.execute("""UPDATE sessions SET title = ?, trainer = ?, session_date = ?, session_time = ?,
+                                               capacity = ?, category = ? WHERE id = ?""",
+                        (v["title"], v["trainer"], v["session_date"], v["session_time"],
+                         v["capacity"], v["category"], session_id))
+            promoted = 0
+            while _sqlite_promote_from_waitlist(cur, session_id):
+                promoted += 1
+            conn.commit()
+            return {"success": True, "message": _edit_message(session["session_code"], promoted)}
+        except Exception as e:
+            conn.rollback()
+            return {"success": False, "error": f"Could not update the session: {str(e)}"}
+        finally:
+            conn.close()
+
+    with _STORE_LOCK:
+        store = _json_load_store()
+        session = next((s for s in store["sessions"] if s["id"] == session_id and not s.get("archived")), None)
+        err, v = _edit_checks(session, title, trainer, session_date, session_time, capacity, category)
+        if err:
+            return {"success": False, "error": err}
+        session.update(v)
+        promoted = 0
+        while _json_promote_from_waitlist(store, session_id):
+            promoted += 1
+        _json_save_store(store)
+        return {"success": True, "message": _edit_message(session["session_code"], promoted)}
+
+
+def resume_session(session_id: int, session_time=None, session_date=None):
+    """Admin: gives a finished class a fresh run, today by default (bookings 0, waitlist empty).
     If the old run has bookings, it stays as an archived row so history and XP are kept."""
     if USE_SQLITE:
         conn = _sqlite_get_conn()
@@ -1866,7 +1959,7 @@ def resume_session(session_id: int, session_time=None):
             cur.execute("SELECT * FROM sessions WHERE id = ? AND archived = 0", (session_id,))
             row = cur.fetchone()
             session = dict(row) if row else None
-            err, today, time_str = _resume_checks(session, session_time)
+            err, date_str, time_str = _resume_checks(session, session_time, session_date)
             if err:
                 conn.rollback()
                 return {"success": False, "error": err}
@@ -1878,15 +1971,15 @@ def resume_session(session_id: int, session_time=None):
                     INSERT INTO sessions
                     (session_code, title, trainer, session_date, session_time, capacity, booked_count, category, created_at)
                     VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
-                """, (session["session_code"], session["title"], session["trainer"], today, time_str,
+                """, (session["session_code"], session["title"], session["trainer"], date_str, time_str,
                       session["capacity"], session["category"], _now_str()))
                 new_id = cur.lastrowid
             else:
                 cur.execute("UPDATE sessions SET session_date = ?, session_time = ?, booked_count = 0 WHERE id = ?",
-                            (today, time_str, session_id))
+                            (date_str, time_str, session_id))
                 new_id = session_id
             conn.commit()
-            return {"success": True, "message": _resume_message(session["session_code"], time_str),
+            return {"success": True, "message": _resume_message(session["session_code"], date_str, time_str),
                     "session_id": new_id}
         except Exception as e:
             conn.rollback()
@@ -1897,20 +1990,20 @@ def resume_session(session_id: int, session_time=None):
     with _STORE_LOCK:
         store = _json_load_store()
         session = next((s for s in store["sessions"] if s["id"] == session_id and not s.get("archived")), None)
-        err, today, time_str = _resume_checks(session, session_time)
+        err, date_str, time_str = _resume_checks(session, session_time, session_date)
         if err:
             return {"success": False, "error": err}
         store["waitlist"] = [w for w in store["waitlist"] if w["session_id"] != session_id]
         if any(b["session_id"] == session_id for b in store["bookings"]):
             session["archived"] = True
             new_id = max(s["id"] for s in store["sessions"]) + 1
-            store["sessions"].append(dict(session, id=new_id, session_date=today, session_time=time_str,
+            store["sessions"].append(dict(session, id=new_id, session_date=date_str, session_time=time_str,
                                           booked_count=0, archived=False, created_at=_now_str()))
         else:
-            session.update(session_date=today, session_time=time_str, booked_count=0)
+            session.update(session_date=date_str, session_time=time_str, booked_count=0)
             new_id = session_id
         _json_save_store(store)
-        return {"success": True, "message": _resume_message(session["session_code"], time_str), "session_id": new_id}
+        return {"success": True, "message": _resume_message(session["session_code"], date_str, time_str), "session_id": new_id}
 
 
 def delete_session(session_id: int):

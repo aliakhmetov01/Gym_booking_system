@@ -200,12 +200,31 @@ def api_create_session():
     return jsonify({"status": "success", "message": result["message"]}), 201
 
 
+@app.route("/api/sessions/<int:session_id>/update", methods=["POST"])
+@require_admin
+def api_update_session(session_id):
+    """Admin: edits title, coach, date, time, capacity and category of an upcoming class."""
+    data = request.get_json(silent=True) or {}
+    result = database.update_session(
+        session_id,
+        title=data.get("title"),
+        trainer=data.get("trainer"),
+        session_date=data.get("session_date"),
+        session_time=data.get("session_time"),
+        capacity=data.get("capacity"),
+        category=data.get("category"),
+    )
+    if not result["success"]:
+        return jsonify({"status": "error", "message": result["error"]}), 400
+    return jsonify({"status": "success", "message": result["message"]})
+
+
 @app.route("/api/sessions/<int:session_id>/resume", methods=["POST"])
 @require_admin
 def api_resume_session(session_id):
-    """Admin: a finished class gets a fresh run today (optional new time "HH:MM")."""
+    """Admin: a finished class gets a fresh run (optional "YYYY-MM-DD" date, today by default, and "HH:MM" time)."""
     data = request.get_json(silent=True) or {}
-    result = database.resume_session(session_id, data.get("session_time") or None)
+    result = database.resume_session(session_id, data.get("session_time") or None, data.get("session_date") or None)
     if not result["success"]:
         return jsonify({"status": "error", "message": result["error"]}), 400
     return jsonify({"status": "success", "message": result["message"],
